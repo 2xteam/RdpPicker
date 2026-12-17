@@ -232,6 +232,7 @@ namespace RdpPicker
 
         public MainForm()
         {
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Text = "RdpPicker — 원격 접속 모니터 고르기"; ClientSize = new Size(760, 520); MinimumSize = new Size(560, 460);
             Font = new Font("Segoe UI", 9.5f); StartPosition = FormStartPosition.CenterScreen;
             Settings.Load();
