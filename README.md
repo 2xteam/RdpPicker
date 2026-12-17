@@ -11,6 +11,7 @@
   - 2개 이상: `use multimon:i:1` + `selectedmonitors:s:<주,나머지...>`
   - 1개: `use multimon:i:0` + 전체화면 + `winposstr`로 그 모니터에 창을 놓아 그 모니터에서 전체화면이 되게 함(안 맞으면 알려줘).
 - 고른 모니터가 서로 붙어 있지 않으면 빨간 경고가 뜬다.
+- **처음 설정** 버튼(한 번만): 자체 서명 인증서(CN=RdpPicker, 내 계정 전용)를 만들어 내 계정의 신뢰할 수 있는 루트·게시자에 등록한다(윈도우가 루트 등록을 물으면 예). 이후 접속 때마다 임시 .rdp(원본 아님)를 dpsign.exe로 서명 → 경고창 게시자가 알 수 없는 게시자 대신 RdpPicker로 뜬다. 관리자 권한 불필요. 완전히 안 뜨게 하려면 관리자 권한으로 HKLM 정책 ...\Windows NT\Terminal Services\TrustedCertThumbprints에 지문 등록이 필요하다.
 - **mstsc 번호 보기** 버튼: `mstsc /l`을 띄워 번호를 눈으로 대조.
 - 설정(마지막 .rdp·주소·모니터·주 모니터)은 `%APPDATA%\RdpPicker\settings.json`. 비밀번호는 다루지 않음(mstsc/자격 증명 관리자).
 
