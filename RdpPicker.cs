@@ -8,7 +8,6 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
@@ -26,14 +25,6 @@ namespace RdpPicker
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
             catch { try { SetProcessDPIAware(); } catch { } }
 
-            // 테스트용: RdpPicker.exe --make <.rdp 또는 주소> <id,id,...(맨 앞이 주 모니터)> <출력경로>
-            if (args.Length == 4 && args[0] == "--make")
-            {
-                var ids = args[2].Split(',').Select(int.Parse).ToList();
-                string path = Launcher.Build(args[1], ids, ids[0]);
-                File.WriteAllText(args[3], path);
-                return 0;
-            }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             // 테스트용: RdpPicker.exe --shot <png 경로>  → 창을 그려서 저장하고 종료
@@ -99,102 +90,6 @@ namespace RdpPicker
 
     static class Launcher
     {
-        // rdpOrAddr: 존재하는 .rdp 경로면 그 파일 기반, 아니면 접속 주소로 취급
-        public static string Build(string rdpOrAddr, List<int> ids, int primary)
-        {
-            var screens = Screen.AllScreens;
-            var order = new List<int> { primary };
-            order.AddRange(ids.Where(i => i != primary));
-
-            var lines = new List<string>();
-            string baseName = "direct";
-            if (File.Exists(rdpOrAddr))
-            {
-                lines.AddRange(ReadRdp(rdpOrAddr).Replace("\r\n", "\n").Split('\n'));
-                baseName = Path.GetFileNameWithoutExtension(rdpOrAddr);
-            }
-            else
-            {
-                lines.Add("full address:s:" + rdpOrAddr.Trim());
-            }
-            lines.RemoveAll(l => l.Trim().Length == 0 || Regex.IsMatch(l, "^(use multimon|selectedmonitors|screen mode id|winposstr|prompt for credentials|signature|signscope):", RegexOptions.IgnoreCase));
-            lines.Add("screen mode id:i:2");
-            lines.Add("prompt for credentials:i:1"); // 자격 증명 입력창에서 "기억"을 선택해 저장하는 방식
-            if (order.Count == 1)
-            {
-                lines.Add("use multimon:i:0");
-                if (order[0] < screens.Length)
-                {
-                    var b = screens[order[0]].Bounds; // 전체화면은 창이 놓인 모니터에서 열린다
-                    lines.Add(string.Format("winposstr:s:0,3,{0},{1},{2},{3}", b.Left + 50, b.Top + 50, b.Left + 850, b.Top + 650));
-                }
-            }
-            else
-            {
-                lines.Add("use multimon:i:1");
-                lines.Add("selectedmonitors:s:" + string.Join(",", order));
-            }
-
-            foreach (var old in Directory.GetFiles(Path.GetTempPath(), "RdpPicker_*.rdp"))
-                try { if ((DateTime.Now - File.GetLastWriteTime(old)).TotalHours > 6) File.Delete(old); } catch { }
-            string tmp = Path.Combine(Path.GetTempPath(), "RdpPicker_" + Regex.Replace(baseName, "[^\\w.-]", "_") + ".rdp");
-            File.WriteAllText(tmp, string.Join("\r\n", lines) + "\r\n", new UnicodeEncoding(false, true));
-            Sign(tmp);
-            return tmp;
-        }
-
-        // ---- 서명: 이 앱이 만든 임시 .rdp 만 자체 서명 인증서(CN=RdpPicker, CurrentUser)로 서명 → '알 수 없는 게시자' 경고 완화 ----
-        const string CertSubject = "CN=RdpPicker";
-        public static X509Certificate2 FindCert()
-        {
-            var st = new X509Store(StoreName.My, StoreLocation.CurrentUser); st.Open(OpenFlags.ReadOnly);
-            try { foreach (var c in st.Certificates) if (c.Subject == CertSubject && c.HasPrivateKey && c.NotAfter > DateTime.Now) return c; }
-            finally { st.Close(); }
-            return null;
-        }
-        public static bool IsTrusted(X509Certificate2 c)
-        {
-            return c != null && Has(StoreName.Root, c) && Has(StoreName.TrustedPublisher, c);
-        }
-        static bool Has(StoreName n, X509Certificate2 c)
-        {
-            var st = new X509Store(n, StoreLocation.CurrentUser); st.Open(OpenFlags.ReadOnly);
-            try { return st.Certificates.Find(X509FindType.FindByThumbprint, c.Thumbprint, false).Count > 0; } finally { st.Close(); }
-        }
-        public static bool Sign(string rdp)
-        {
-            var c = FindCert(); if (c == null) return false;
-            try
-            {
-                var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "rdpsign.exe"), "/sha256 " + c.Thumbprint + " \"" + rdp + "\"")
-                { CreateNoWindow = true, UseShellExecute = false };
-                using (var p = Process.Start(psi)) { p.WaitForExit(15000); return p.ExitCode == 0; }
-            }
-            catch { return false; }
-        }
-        // "처음 설정": 인증서 만들기(없으면) + 내 계정의 신뢰할 수 있는 루트/게시자에 등록. 루트 등록 때 윈도우가 "예/아니요"를 한 번 묻는다.
-        public static string Setup()
-        {
-            var c = FindCert();
-            if (c == null)
-            {
-                var psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command \"New-SelfSignedCertificate -Type Custom -Subject '" + CertSubject +
-                    "' -KeyUsage DigitalSignature -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -CertStoreLocation Cert:\\CurrentUser\\My -NotAfter (Get-Date).AddYears(5) -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3') | Out-Null\"")
-                { CreateNoWindow = true, UseShellExecute = false };
-                using (var p = Process.Start(psi)) p.WaitForExit(60000);
-                c = FindCert();
-                if (c == null) return "인증서를 만들지 못했어요.";
-            }
-            var pub = new X509Certificate2(c.RawData); // 공개키만
-            foreach (var n in new[] { StoreName.TrustedPublisher, StoreName.Root })
-            {
-                if (Has(n, c)) continue;
-                var st = new X509Store(n, StoreLocation.CurrentUser); st.Open(OpenFlags.ReadWrite);
-                try { st.Add(pub); } catch (Exception) { return "신뢰 등록이 취소됐어요(" + n + ")."; } finally { st.Close(); }
-            }
-            return IsTrusted(c) ? "설정 완료. 이제 접속 때마다 자동 서명돼요." : "설정이 덜 됐어요.";
-        }
-
         // 고른 .rdp 의 full address (직접 입력이면 입력값 그대로)
         public static string AddressOf(string rdpOrAddr)
         {
@@ -214,8 +109,9 @@ namespace RdpPicker
             order.AddRange(ids.Where(i => i != primary));
 
             var lines = ReadRdp(path).Replace("\r\n", "\n").Split('\n').ToList();
-            lines.RemoveAll(l => l.Trim().Length == 0 || Regex.IsMatch(l, "^(use multimon|selectedmonitors|screen mode id|winposstr):", RegexOptions.IgnoreCase));
+            lines.RemoveAll(l => l.Trim().Length == 0 || Regex.IsMatch(l, "^(use multimon|selectedmonitors|screen mode id|winposstr|prompt for credentials):", RegexOptions.IgnoreCase));
             lines.Add("screen mode id:i:2");
+            lines.Add("prompt for credentials:i:0"); // 저장된 자격 증명으로 바로 접속
             if (order.Count == 1)
             {
                 lines.Add("use multimon:i:0");
@@ -352,9 +248,7 @@ namespace RdpPicker
             warn.SetBounds(12, 100, 730, 22); warn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             var go = new Button { Text = "접속", Left = 12, Top = 128, Width = 200, Height = 40, Font = new Font("Segoe UI", 11, FontStyle.Bold) };
             var ids = new Button { Text = "mstsc 번호 보기 (mstsc /l)", Left = 224, Top = 128, Width = 220, Height = 40 };
-            var setup = new Button { Text = "처음 설정 (게시자 신뢰)", Left = 456, Top = 128, Width = 200, Height = 40, Visible = false };
-            host.Controls.AddRange(new Control[] { hint, l1, combo, browse, l2, addr, warn, go, ids, setup });
-            setup.Click += delegate { MessageBox.Show(Launcher.Setup() + "\n(윈도우가 인증서 설치를 물으면 '예')"); CheckWarn(); };
+            host.Controls.AddRange(new Control[] { hint, l1, combo, browse, l2, addr, warn, go, ids });
 
             LoadFiles();
             combo.SelectedIndexChanged += delegate { addr.Enabled = combo.SelectedIndex == 0; };
