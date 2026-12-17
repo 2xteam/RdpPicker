@@ -7,7 +7,7 @@
 - `RdpPicker.exe` 실행 → 지금 PC 모니터가 실제 배치대로 그려진다(번호·해상도).
 - **왼쪽 클릭**: 모니터 켜기/끄기. **오른쪽 클릭**: ★ 주 모니터(원격 작업표시줄 위치) 지정 — 선택된 모니터 중 하나여야 하고, `selectedmonitors` 맨 앞에 들어간다.
 - 접속 대상: 드롭다운에서 저장된 `.rdp`(문서·바탕화면 폴더, "찾아보기…"로 추가한 것) 또는 "(주소 직접 입력)".
-- **접속**: 원본 `.rdp`는 건드리지 않고 임시 복사본(`%TEMP%\RdpPicker_<이름>.rdp`)에 모니터 줄만 바꿔 `mstsc.exe`로 연다. 주소·사용자·화질 등 나머지 설정은 그대로.
+- **접속**: `Documents\Default.rdp`의 모니터 줄(`use multimon`·`selectedmonitors`·`screen mode id`·`winposstr`)만 고른 값으로 바꾸고(처음 한 번 `Default.rdp.bak` 백업) 파일 인자 없이 `mstsc /v:<주소>`로 연다. 주소는 고른 `.rdp`의 `full address`(또는 직접 입력). 임시 .rdp·서명은 더 쓰지 않는다.
   - 2개 이상: `use multimon:i:1` + `selectedmonitors:s:<주,나머지...>`
   - 1개: `use multimon:i:0` + 전체화면 + `winposstr`로 그 모니터에 창을 놓아 그 모니터에서 전체화면이 되게 함(안 맞으면 알려줘).
 - 고른 모니터가 서로 붙어 있지 않으면 빨간 경고가 뜬다.

@@ -195,6 +195,48 @@ namespace RdpPicker
             return IsTrusted(c) ? "설정 완료. 이제 접속 때마다 자동 서명돼요." : "설정이 덜 됐어요.";
         }
 
+        // 고른 .rdp 의 full address (직접 입력이면 입력값 그대로)
+        public static string AddressOf(string rdpOrAddr)
+        {
+            if (!File.Exists(rdpOrAddr)) return rdpOrAddr.Trim();
+            var m = Regex.Match(ReadRdp(rdpOrAddr), "^full address:s:(.*?)\\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            return m.Success ? m.Groups[1].Value.Trim() : "";
+        }
+
+        // Documents\Default.rdp 의 모니터 관련 줄만 교체(나머지 줄은 그대로). 처음 한 번 Default.rdp.bak 으로 백업.
+        public static string ApplyToDefaultRdp(List<int> ids, int primary)
+        {
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Default.rdp");
+            if (!File.Exists(path)) File.WriteAllText(path, "", new UnicodeEncoding(false, true));
+            if (!File.Exists(path + ".bak")) File.Copy(path, path + ".bak");
+            var screens = Screen.AllScreens;
+            var order = new List<int> { primary };
+            order.AddRange(ids.Where(i => i != primary));
+
+            var lines = ReadRdp(path).Replace("\r\n", "\n").Split('\n').ToList();
+            lines.RemoveAll(l => l.Trim().Length == 0 || Regex.IsMatch(l, "^(use multimon|selectedmonitors|screen mode id|winposstr):", RegexOptions.IgnoreCase));
+            lines.Add("screen mode id:i:2");
+            if (order.Count == 1)
+            {
+                lines.Add("use multimon:i:0");
+                if (order[0] < screens.Length)
+                {
+                    var b = screens[order[0]].Bounds; // 전체화면은 창이 놓인 모니터에서 열린다
+                    lines.Add(string.Format("winposstr:s:0,3,{0},{1},{2},{3}", b.Left + 50, b.Top + 50, b.Left + 850, b.Top + 650));
+                }
+            }
+            else
+            {
+                lines.Add("use multimon:i:1");
+                lines.Add("selectedmonitors:s:" + string.Join(",", order));
+            }
+            var attr = File.GetAttributes(path);
+            File.SetAttributes(path, FileAttributes.Normal); // Default.rdp 는 숨김 파일이라 쓰려면 잠깐 풀어야 한다
+            try { File.WriteAllText(path, string.Join("\r\n", lines) + "\r\n", new UnicodeEncoding(false, true)); }
+            finally { File.SetAttributes(path, attr); }
+            return path;
+        }
+
         static string ReadRdp(string path)
         {
             byte[] b = File.ReadAllBytes(path);
@@ -310,7 +352,7 @@ namespace RdpPicker
             warn.SetBounds(12, 100, 730, 22); warn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             var go = new Button { Text = "접속", Left = 12, Top = 128, Width = 200, Height = 40, Font = new Font("Segoe UI", 11, FontStyle.Bold) };
             var ids = new Button { Text = "mstsc 번호 보기 (mstsc /l)", Left = 224, Top = 128, Width = 220, Height = 40 };
-            var setup = new Button { Text = "처음 설정 (게시자 신뢰)", Left = 456, Top = 128, Width = 200, Height = 40 };
+            var setup = new Button { Text = "처음 설정 (게시자 신뢰)", Left = 456, Top = 128, Width = 200, Height = 40, Visible = false };
             host.Controls.AddRange(new Control[] { hint, l1, combo, browse, l2, addr, warn, go, ids, setup });
             setup.Click += delegate { MessageBox.Show(Launcher.Setup() + "\n(윈도우가 인증서 설치를 물으면 '예')"); CheckWarn(); };
 
@@ -358,7 +400,7 @@ namespace RdpPicker
         {
             warn.Text = panel.Selected.Count == 0 ? "모니터를 하나 이상 고르세요."
                 : !panel.Adjacent() ? "⚠ 고른 모니터가 서로 붙어 있지 않아요. mstsc가 거절하거나 이상하게 나올 수 있어요."
-                : !Launcher.IsTrusted(Launcher.FindCert()) ? "ℹ '처음 설정'을 한 번 누르면 \"알 수 없는 게시자\" 경고가 줄어요." : "";
+                : "";
         }
 
         void Connect()
@@ -377,8 +419,10 @@ namespace RdpPicker
             Settings.Save();
             try
             {
-                string tmp = Launcher.Build(target, Settings.Monitors, panel.Primary);
-                Process.Start("mstsc.exe", "\"" + tmp + "\"");
+                string address = Launcher.AddressOf(target);
+                if (address.Length == 0) { MessageBox.Show("이 .rdp 에서 full address 를 찾지 못했어요."); return; }
+                Launcher.ApplyToDefaultRdp(Settings.Monitors, panel.Primary);
+                Process.Start("mstsc.exe", "/v:" + address); // 파일 인자 없이 → Default.rdp 설정을 쓴다(게시자 경고 없음)
             }
             catch (Exception ex) { MessageBox.Show("접속 실패: " + ex.Message); }
         }
