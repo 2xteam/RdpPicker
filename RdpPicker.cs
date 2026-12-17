@@ -117,8 +117,9 @@ namespace RdpPicker
             {
                 lines.Add("full address:s:" + rdpOrAddr.Trim());
             }
-            lines.RemoveAll(l => l.Trim().Length == 0 || Regex.IsMatch(l, "^(use multimon|selectedmonitors|screen mode id|winposstr|signature|signscope):", RegexOptions.IgnoreCase));
+            lines.RemoveAll(l => l.Trim().Length == 0 || Regex.IsMatch(l, "^(use multimon|selectedmonitors|screen mode id|winposstr|prompt for credentials|signature|signscope):", RegexOptions.IgnoreCase));
             lines.Add("screen mode id:i:2");
+            lines.Add("prompt for credentials:i:1"); // 자격 증명 입력창에서 "기억"을 선택해 저장하는 방식
             if (order.Count == 1)
             {
                 lines.Add("use multimon:i:0");
